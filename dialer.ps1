@@ -200,7 +200,8 @@ $btnNextRoll.Add_Click({
 $form.Controls.Add($btnNextRoll)
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 1000
+# 24 bolts in 8 minutes = 1 bolt every 20 seconds (demo pace)
+$timer.Interval = 20000
 
 $btnProcess.Add_Click({
     if (-not $script:IsRunning) {
