@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Film Thickness - Display Dialer</title>
+  <style>
+    :root {
+      --bg: #1c3048;
+      --panel: #a0c8e6;
+      --btn: #78aad2;
+      --btn-go: #e5e500;
+      --btn-run: #32cd32;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg);
+      color: #fff;
+      min-height: 100vh;
+    }
+    header {
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      border-bottom: 1px solid #345;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-right: auto;
+    }
+    .params {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: end;
+      padding: 10px 16px;
+      background: #152536;
+      border-bottom: 1px solid #345;
+    }
+    .params label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 11px;
+      color: #bcd;
+    }
+    .params input {
+      width: 72px;
+      padding: 4px 6px;
+      border: 1px solid #456;
+      border-radius: 2px;
+      background: #ff0;
+      color: #000;
+      font: bold 13px Consolas, monospace;
+      text-align: center;
+    }
+    .params input.wide { width: 110px; }
+    .params .hint {
+      font-size: 11px;
+      color: #8ab;
+      max-width: 280px;
+      line-height: 1.3;
+    }
+    #stage {
+      display: block;
+      margin: 8px auto;
+      background: var(--bg);
+      max-width: 100%;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 16px 20px;
+      justify-content: center;
+    }
+    button {
+      min-width: 140px;
+      height: 42px;
+      border: none;
+      border-radius: 2px;
+      font: bold 15px Georgia, serif;
+      cursor: pointer;
+    }
+    #btnDisplay { background: var(--btn); color: #fff; }
+    #btnProcess { background: var(--btn-go); color: #000; }
+    #btnProcess.running { background: var(--btn-run); }
+    #btnNextRoll { background: var(--btn); color: #fff; }
+    #btnApply { background: #f90; color: #000; font-family: "Segoe UI", sans-serif; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Film Thickness — Display Dialer (browser demo)</h1>
+    <span id="statusLine">Ready — set params, then Process</span>
+  </header>
+
+  <div class="params" id="paramBar">
+    <label>Target<input id="pTarget" type="number" step="0.1" /></label>
+    <label>High alarm<input id="pHigh" type="number" step="0.1" /></label>
+    <label>Low alarm<input id="pLow" type="number" step="0.1" /></label>
+    <label>Bolts<input id="pBolts" type="number" min="4" max="72" step="1" /></label>
+    <label>Cycle (min)<input id="pCycleMin" type="number" min="0.1" step="0.1" /></label>
+    <label>Temp °C<input id="pTemp" type="number" step="0.1" /></label>
+    <label>Product<input id="pProduct" class="wide" type="text" /></label>
+    <label>Rolls<input id="pRolls" type="number" step="1" /></label>
+    <button type="button" id="btnApply">Apply params</button>
+    <p class="hint">
+      URL example:<br />
+      <code>?target=15&amp;high=18&amp;low=12&amp;bolts=24&amp;cycleMin=8</code>
+    </p>
+  </div>
+
+  <canvas id="stage" width="980" height="640"></canvas>
+
+  <div class="bar">
+    <button type="button" id="btnDisplay">Display</button>
+    <button type="button" id="btnProcess">Process</button>
+    <button type="button" id="btnNextRoll">Next Roll (+1)</button>
+  </div>
+
+  <script src="dialer.js"></script>
+</body>
+</html>
