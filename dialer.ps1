@@ -200,7 +200,7 @@ $btnNextRoll.Add_Click({
 $form.Controls.Add($btnNextRoll)
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 200
+$timer.Interval = 1000
 
 $btnProcess.Add_Click({
     if (-not $script:IsRunning) {
