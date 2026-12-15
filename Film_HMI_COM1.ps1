@@ -400,7 +400,7 @@ $timer.Add_Tick({
             $buf = New-Object byte[] 21
             [void]$script:Port.Read($buf, 0, 21)
             $off = 3 + ($script:ChannelIndex * 2)
-            $raw = ([uint16]$buf[$off] -shl 8) -bor $buf[$off + 1]
+            $raw = ([int]$buf[$off] * 256) + [int]$buf[$off + 1]
             $volts = [math]::Round((($raw - 32768) / 32768.0) * 10.0, 4)
             $microns = [math]::Max(0.0, ($volts - $script:VZero) * $script:ScaleFactor)
 
