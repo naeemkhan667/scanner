@@ -1,0 +1,446 @@
+[byte[]]$cmd = 0x01,0x03,0x00,0x00,0x00,0x08,0x44,0x0C
+$file = "$env:USERPROFILE\Desktop\film_data.csv"
+if (-not (Test-Path $file)) { "Timestamp,Ch0_Raw,Ch0_Volts,Ch1_Raw,Ch1_Volts,Ch2_Raw,Ch2_Volts" | Out-File $file }
+
+$p = New-Object System.IO.Ports.SerialPort COM4,57600,None,8,1
+$p.DtrEnable = $true; $p.RtsEnable = $true
+$p.Open()
+
+try {
+    while ($true) {
+        $p.Write($cmd, 0, $cmd.Length)
+        Start-Sleep -Milliseconds 100
+        if ($p.BytesToRead -ge 21) {
+            $buf = New-Object byte[] 21
+            [void]$p.Read($buf, 0, 21)
+            $ch0 = ([uint16]$buf[3] -shl 8) -bor $buf[4]
+            $ch1 = ([uint16]$buf[5] -shl 8) -bor $buf[6]
+            $ch2 = ([uint16]$buf[7] -shl 8) -bor $buf[8]
+            $v0 = [math]::Round((($ch0 - 32768) / 32768.0) * 10, 4)
+            $v1 = [math]::Round((($ch1 - 32768) / 32768.0) * 10, 4)
+            $v2 = [math]::Round((($ch2 - 32768) / 32768.0) * 10, 4)
+            $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
+            Write-Host "$ts | Ch0: $ch0 ($v0 V) | Ch1: $ch1 ($v1 V) | Ch2: $ch2 ($v2 V)"
+            "$ts,$ch0,$v0,$ch1,$v1,$ch2,$v2" | Add-Content $file
+        }
+        Start-Sleep -Milliseconds 200
+    }
+} finally {
+    $p.Close()
+}
+
+
+================================================
+
+2026-12-13 11:11:40.226 | Ch0: 33786 (0.3107 V) | Ch1: 34655 (0.5759 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:40.976 | Ch0: 33786 (0.3107 V) | Ch1: 34653 (0.5753 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:41.289 | Ch0: 33786 (0.3107 V) | Ch1: 34655 (0.5759 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:41.603 | Ch0: 33785 (0.3104 V) | Ch1: 34653 (0.5753 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:41.917 | Ch0: 33783 (0.3098 V) | Ch1: 34653 (0.5753 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:42.230 | Ch0: 33781 (0.3091 V) | Ch1: 34651 (0.5746 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:42.544 | Ch0: 33785 (0.3104 V) | Ch1: 34654 (0.5756 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:42.851 | Ch0: 33785 (0.3104 V) | Ch1: 34654 (0.5756 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:43.164 | Ch0: 33785 (0.3104 V) | Ch1: 34653 (0.5753 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:43.477 | Ch0: 33785 (0.3104 V) | Ch1: 34653 (0.5753 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:43.791 | Ch0: 33786 (0.3107 V) | Ch1: 34653 (0.5753 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:44.103 | Ch0: 33784 (0.3101 V) | Ch1: 34655 (0.5759 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:44.418 | Ch0: 33785 (0.3104 V) | Ch1: 34655 (0.5759 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:44.732 | Ch0: 33785 (0.3104 V) | Ch1: 34654 (0.5756 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:45.038 | Ch0: 33782 (0.3094 V) | Ch1: 34652 (0.575 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:45.367 | Ch0: 33781 (0.3091 V) | Ch1: 34653 (0.5753 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:45.681 | Ch0: 33780 (0.3088 V) | Ch1: 34652 (0.575 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:45.997 | Ch0: 33779 (0.3085 V) | Ch1: 34653 (0.5753 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:46.310 | Ch0: 33781 (0.3091 V) | Ch1: 34657 (0.5765 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:46.616 | Ch0: 33783 (0.3098 V) | Ch1: 34654 (0.5756 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:46.935 | Ch0: 33782 (0.3094 V) | Ch1: 34653 (0.5753 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:47.241 | Ch0: 33783 (0.3098 V) | Ch1: 34652 (0.575 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:47.553 | Ch0: 33784 (0.3101 V) | Ch1: 34654 (0.5756 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:47.867 | Ch0: 33786 (0.3107 V) | Ch1: 34655 (0.5759 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:48.180 | Ch0: 33784 (0.3101 V) | Ch1: 34651 (0.5746 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:48.491 | Ch0: 33783 (0.3098 V) | Ch1: 34653 (0.5753 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:48.804 | Ch0: 33785 (0.3104 V) | Ch1: 34653 (0.5753 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:49.116 | Ch0: 33784 (0.3101 V) | Ch1: 34653 (0.5753 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:49.431 | Ch0: 33784 (0.3101 V) | Ch1: 34655 (0.5759 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:49.744 | Ch0: 33783 (0.3098 V) | Ch1: 34652 (0.575 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:50.056 | Ch0: 33786 (0.3107 V) | Ch1: 34655 (0.5759 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:50.368 | Ch0: 33786 (0.3107 V) | Ch1: 34653 (0.5753 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:50.682 | Ch0: 33786 (0.3107 V) | Ch1: 34653 (0.5753 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:50.995 | Ch0: 33787 (0.311 V) | Ch1: 34655 (0.5759 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:51.307 | Ch0: 33786 (0.3107 V) | Ch1: 34654 (0.5756 V) | Ch2: 34706 (0.5914 V)
+2026-12-13 11:11:51.621 | Ch0: 33786 (0.3107 V) | Ch1: 34653 (0.5753 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:51.934 | Ch0: 33789 (0.3116 V) | Ch1: 34655 (0.5759 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:52.247 | Ch0: 33788 (0.3113 V) | Ch1: 34656 (0.5762 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:52.559 | Ch0: 33788 (0.3113 V) | Ch1: 34653 (0.5753 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:52.870 | Ch0: 33786 (0.3107 V) | Ch1: 34655 (0.5759 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:53.183 | Ch0: 33786 (0.3107 V) | Ch1: 34654 (0.5756 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:53.508 | Ch0: 33789 (0.3116 V) | Ch1: 34653 (0.5753 V) | Ch2: 34710 (0.5927 V)
+2026-12-13 11:11:53.821 | Ch0: 33787 (0.311 V) | Ch1: 34655 (0.5759 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:54.807 | Ch0: 33791 (0.3122 V) | Ch1: 34655 (0.5759 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:55.120 | Ch0: 33792 (0.3125 V) | Ch1: 34654 (0.5756 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:55.434 | Ch0: 33789 (0.3116 V) | Ch1: 34655 (0.5759 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:55.747 | Ch0: 33788 (0.3113 V) | Ch1: 34653 (0.5753 V) | Ch2: 34709 (0.5923 V)
+2026-12-13 11:11:56.053 | Ch0: 33791 (0.3122 V) | Ch1: 34655 (0.5759 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:56.366 | Ch0: 33789 (0.3116 V) | Ch1: 34654 (0.5756 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:56.679 | Ch0: 33790 (0.3119 V) | Ch1: 34653 (0.5753 V) | Ch2: 34707 (0.5917 V)
+2026-12-13 11:11:56.992 | Ch0: 33788 (0.3113 V) | Ch1: 34653 (0.5753 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:57.304 | Ch0: 33791 (0.3122 V) | Ch1: 34653 (0.5753 V) | Ch2: 34708 (0.592 V)
+2026-12-13 11:11:57.617 | Ch0: 33791 (0.3122 V) | Ch1: 34654 (0.5756 V) | Ch2: 34707 (0.5917 V)
+
+
+================ live monitoring ====================
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+# --- CALIBRATION SETTINGS (Update after testing with film) ---
+$TargetMicrons = 50.0
+$V_Zero = 0.3100      # Voltage with NO film (air)
+$ScaleFactor = 100.0  # Microns per Volt (adjust after measuring a known film)
+$PointsPerRev = 36    # Number of points around the circular bubble (36 = every 10 deg)
+
+# --- SERIAL PORT & CSV SETUP ---
+[byte[]]$cmd = 0x01,0x03,0x00,0x00,0x00,0x08,0x44,0x0C
+$file = "$env:USERPROFILE\Desktop\film_data.csv"
+if (-not (Test-Path $file)) { "Timestamp,Ch0_Raw,Ch0_Volts,Microns" | Out-File $file }
+
+$port = New-Object System.IO.Ports.SerialPort COM4,57600,None,8,1
+$port.DtrEnable = $true; $port.RtsEnable = $true
+$port.Open()
+
+# Ring buffer for circular profile
+$readings = New-Object double[] $PointsPerRev
+for ($i = 0; $i -lt $PointsPerRev; $i++) { $readings[$i] = $TargetMicrons }
+$script:idx = 0
+$script:latestV = 0.0
+$script:latestMicrons = 0.0
+
+# --- GUI WINDOW ---
+$form = New-Object System.Windows.Forms.Form
+$form.Text = "Live Circular Film Bubble Thickness Profile (COM4)"
+$form.Size = New-Object System.Drawing.Size(700, 740)
+$form.StartPosition = "CenterScreen"
+$form.BackColor = [System.Drawing.Color]::FromArgb(20, 24, 30)
+$form.GetType().GetProperty("DoubleBuffered", [System.Reflection.BindingFlags]"NonPublic,Instance").SetValue($form, $true, $null)
+
+$form.Add_Paint({
+    param($sender, $e)
+    $g = $e.Graphics
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+
+    $cx = [int]($form.ClientSize.Width / 2)
+    $cy = [int]($form.ClientSize.Height / 2) + 20
+    $baseR = 190.0
+
+    # Draw Target Reference Circle & Tolerance Rings (+/- 15%)
+    $penTarget = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(0, 200, 120), 2)
+    $penLimit  = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(80, 90, 105), 1)
+    $penLimit.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
+
+    $g.DrawEllipse($penTarget, $cx - $baseR, $cy - $baseR, $baseR * 2, $baseR * 2)
+    $g.DrawEllipse($penLimit,  $cx - ($baseR * 1.25), $cy - ($baseR * 1.25), $baseR * 2.5, $baseR * 2.5)
+    $g.DrawEllipse($penLimit,  $cx - ($baseR * 0.75), $cy - ($baseR * 0.75), $baseR * 1.5, $baseR * 1.5)
+
+    # Build Polygon Points for Live Bubble Profile
+    $pts = New-Object System.Drawing.PointF[] $PointsPerRev
+    for ($i = 0; $i -lt $PointsPerRev; $i++) {
+        $angle = (2.0 * [Math]::PI * $i) / $PointsPerRev - ([Math]::PI / 2.0)
+        $ratio = $readings[$i] / $TargetMicrons
+        if ($ratio -lt 0.2) { $ratio = 0.2 }
+        if ($ratio -gt 1.6) { $ratio = 1.6 }
+        $r = $baseR * $ratio
+        $pts[$i] = New-Object System.Drawing.PointF(($cx + $r * [Math]::Cos($angle)), ($cy + $r * [Math]::Sin($angle)))
+    }
+
+    $brushFill = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(65, 0, 180, 255))
+    $penWave   = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(0, 210, 255), 3)
+    $g.FillPolygon($brushFill, $pts)
+    $g.DrawPolygon($penWave, $pts)
+
+    # Highlight Current Active Scanner Angle Dot
+    $currIdx = ($script:idx - 1 + $PointsPerRev) % $PointsPerRev
+    $brushDot = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::Yellow)
+    $g.FillEllipse($brushDot, $pts[$currIdx].X - 6, $pts[$currIdx].Y - 6, 12, 12)
+
+    # Draw Header Text Readout
+    $fontBig = New-Object System.Drawing.Font("Segoe UI", 16, [System.Drawing.FontStyle]::Bold)
+    $fontSub = New-Object System.Drawing.Font("Segoe UI", 10)
+    $brushText = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+    $brushSub  = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::LightGray)
+
+    $g.DrawString("Live Thickness: $([math]::Round($script:latestMicrons, 2)) um   (Ch0: $($script:latestV) V)", $fontBig, $brushText, 20, 15)
+    $g.DrawString("Green Ring = Target ($TargetMicrons um) | Yellow Dot = Live Scanner Position | Saving to Desktop\film_data.csv", $fontSub, $brushSub, 20, 48)
+})
+
+# --- LIVE POLLING TIMER (250 ms) ---
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 250
+$timer.Add_Tick({
+    try {
+        $port.Write($cmd, 0, $cmd.Length)
+        Start-Sleep -Milliseconds 60
+        if ($port.BytesToRead -ge 21) {
+            $buf = New-Object byte[] 21
+            [void]$port.Read($buf, 0, 21)
+            $ch0 = ([uint16]$buf[3] -shl 8) -bor $buf[4]
+            $v0 = [math]::Round((($ch0 - 32768) / 32768.0) * 10, 4)
+            $microns = [math]::Max(0, ($v0 - $V_Zero) * $ScaleFactor)
+
+            $script:latestV = $v0
+            $script:latestMicrons = $microns
+            $readings[$script:idx] = $microns
+            $script:idx = ($script:idx + 1) % $PointsPerRev
+
+            $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
+            "$ts,$ch0,$v0,$([math]::Round($microns,2))" | Add-Content $file
+            $form.Invalidate()
+        }
+    } catch {}
+})
+
+$form.Add_FormClosing({
+    $timer.Stop()
+    if ($port.IsOpen) { $port.Close() }
+})
+
+$timer.Start()
+[void]$form.ShowDialog()
+
+=======================================
+
+params
+
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+# --- DEFAULT MACHINE & CALIBRATION VALUES (Matching Your HMI Photo) ---
+$script:PortName      = "COM4"
+$script:BaudRate      = 57600
+$script:VZero         = 0.3100   # Zero offset voltage (no film)
+$script:ScaleFactor   = 100.0    # Microns per Volt
+$script:ChannelIndex  = 0        # 0 = Ch0 (Vin0), 1 = Ch1, 2 = Ch2
+
+$script:TargetVal     = 15.0     # Target value (um)
+$script:HighAlarm     = 0.0      # High alarm (0 = disabled)
+$script:LowAlarm      = 0.0      # Low alarm (0 = disabled)
+$script:NumBolts      = 24       # Number of Bolts
+$script:CycleMin      = 8        # Cycle / min
+$script:MeasureSec    = 0.2      # Measure interval (sec)
+$script:BaseTemp      = 25       # Base temp / C
+$script:ResL          = 20
+$script:ResM          = 10
+$script:ResH          = 5
+
+$script:Rolls         = 0
+$script:Position      = 0
+$script:MaxPositions  = 36
+$script:IsRunning     = $false
+$script:ShowCircle    = $false
+$script:LatestVolts   = 0.3100
+$script:LatestMicrons = 0.0
+$script:MinMicrons    = 0.0
+$script:MaxMicrons    = 0.0
+$script:SumMicrons    = 0.0
+$script:SampleCount   = 0
+
+$script:ProfileData   = New-Object double[] 36
+for ($i = 0; $i -lt 36; $i++) { $script:ProfileData[$i] = $script:TargetVal }
+
+$script:CsvFile = "$env:USERPROFILE\Desktop\blown_film_hmi_log.csv"
+if (-not (Test-Path $script:CsvFile)) {
+    "Timestamp,Position,Bolt,Channel,Raw,Volts,Thickness_um" | Out-File $script:CsvFile -Encoding UTF8
+}
+
+# Modbus RTU command: Addr 01, Func 03, Start 0000, Regs 0008, CRC 440C
+[byte[]]$script:ModbusCmd = 0x01,0x03,0x00,0x00,0x00,0x08,0x44,0x0C
+$script:Port = $null
+
+# --- MAIN HMI FORM ---
+$form = New-Object System.Windows.Forms.Form
+$form.Text = "Blown Film Thickness HMI - RS-232 ($($script:PortName) @ $($script:BaudRate) bps)"
+$form.Size = New-Object System.Drawing.Size(960, 680)
+$form.StartPosition = "CenterScreen"
+$form.BackColor = [System.Drawing.Color]::Black
+$form.ForeColor = [System.Drawing.Color]::White
+$form.FormBorderStyle = "FixedSingle"
+$form.MaximizeBox = $false
+
+# Helper to create industrial tiles
+function New-Tile([int]$x, [int]$y, [int]$w, [int]$h, [string]$title) {
+    $p = New-Object System.Windows.Forms.Panel
+    $p.Location = New-Object System.Drawing.Point($x, $y)
+    $p.Size = New-Object System.Drawing.Size($w, $h)
+    $p.BackColor = [System.Drawing.Color]::FromArgb(43, 120, 197)
+    $p.BorderStyle = "FixedSingle"
+
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = $title
+    $lbl.Font = New-Object System.Drawing.Font("Georgia", 13, [System.Drawing.FontStyle]::Regular)
+    $lbl.ForeColor = [System.Drawing.Color]::White
+    $lbl.TextAlign = "MiddleCenter"
+    $lbl.Location = New-Object System.Drawing.Point(4, 4)
+    $lbl.Size = New-Object System.Drawing.Size(($w - 10), 28)
+    $p.Controls.Add($lbl)
+    $form.Controls.Add($p)
+    return $p
+}
+
+function New-YellowInput([System.Windows.Forms.Panel]$parent, [int]$x, [int]$y, [int]$w, [string]$val, [bool]$readOnly=$false) {
+    $tb = New-Object System.Windows.Forms.TextBox
+    $tb.Location = New-Object System.Drawing.Point($x, $y)
+    $tb.Size = New-Object System.Drawing.Size($w, 32)
+    $tb.BackColor = [System.Drawing.Color]::FromArgb(229, 229, 0)
+    $tb.ForeColor = [System.Drawing.Color]::Black
+    $tb.Font = New-Object System.Drawing.Font("Consolas", 15, [System.Drawing.FontStyle]::Bold)
+    $tb.TextAlign = "Center"
+    $tb.BorderStyle = "FixedSingle"
+    $tb.Text = $val
+    $tb.ReadOnly = $readOnly
+    $parent.Controls.Add($tb)
+    return $tb
+}
+
+# --- TOP LEFT STATS BOXES (Rolls & Data) ---
+$pnlRolls = New-Object System.Windows.Forms.Panel
+$pnlRolls.Location = New-Object System.Drawing.Point(15, 12)
+$pnlRolls.Size = New-Object System.Drawing.Size(250, 120)
+$pnlRolls.BorderStyle = "FixedSingle"
+$form.Controls.Add($pnlRolls)
+
+$lblRolls = New-Object System.Windows.Forms.Label
+$lblRolls.Text = "Rolls:   0"
+$lblRolls.Font = New-Object System.Drawing.Font("Consolas", 16, [System.Drawing.FontStyle]::Bold)
+$lblRolls.Location = New-Object System.Drawing.Point(12, 18)
+$lblRolls.Size = New-Object System.Drawing.Size(220, 35)
+$pnlRolls.Controls.Add($lblRolls)
+
+$lblPortStatus = New-Object System.Windows.Forms.Label
+$lblPortStatus.Text = "COM4: Ready (Click Process)"
+$lblPortStatus.Font = New-Object System.Drawing.Font("Segoe UI", 9.5)
+$lblPortStatus.ForeColor = [System.Drawing.Color]::LightGray
+$lblPortStatus.Location = New-Object System.Drawing.Point(12, 65)
+$lblPortStatus.Size = New-Object System.Drawing.Size(225, 40)
+$pnlRolls.Controls.Add($lblPortStatus)
+
+$pnlData = New-Object System.Windows.Forms.Panel
+$pnlData.Location = New-Object System.Drawing.Point(15, 132)
+$pnlData.Size = New-Object System.Drawing.Size(250, 140)
+$pnlData.BorderStyle = "FixedSingle"
+$form.Controls.Add($pnlData)
+
+$lblDataTitle = New-Object System.Windows.Forms.Label
+$lblDataTitle.Text = "Data"
+$lblDataTitle.Font = New-Object System.Drawing.Font("Georgia", 15)
+$lblDataTitle.Location = New-Object System.Drawing.Point(12, 10)
+$lblDataTitle.Size = New-Object System.Drawing.Size(220, 28)
+$pnlData.Controls.Add($lblDataTitle)
+
+$lblStats = New-Object System.Windows.Forms.Label
+$lblStats.Text = "Min: 0.0  |  Max: 0.0`r`nAvg: 0.0 um`r`nCh0: 0.3100 V"
+$lblStats.Font = New-Object System.Drawing.Font("Consolas", 11)
+$lblStats.ForeColor = [System.Drawing.Color]::DeepSkyBlue
+$lblStats.Location = New-Object System.Drawing.Point(12, 46)
+$lblStats.Size = New-Object System.Drawing.Size(225, 80)
+$pnlData.Controls.Add($lblStats)
+
+# --- TOP RIGHT BIG THICKNESS READOUT & POSITION ---
+$pnlBig = New-Object System.Windows.Forms.Panel
+$pnlBig.Location = New-Object System.Drawing.Point(265, 12)
+$pnlBig.Size = New-Object System.Drawing.Size(665, 185)
+$pnlBig.BorderStyle = "FixedSingle"
+$form.Controls.Add($pnlBig)
+
+$lblBigNum = New-Object System.Windows.Forms.Label
+$lblBigNum.Text = "0.0"
+$lblBigNum.Font = New-Object System.Drawing.Font("Consolas", 82, [System.Drawing.FontStyle]::Bold)
+$lblBigNum.ForeColor = [System.Drawing.Color]::White
+$lblBigNum.Location = New-Object System.Drawing.Point(20, 15)
+$lblBigNum.Size = New-Object System.Drawing.Size(470, 150)
+$pnlBig.Controls.Add($lblBigNum)
+
+$lblUnit = New-Object System.Windows.Forms.Label
+$lblUnit.Text = "um"
+$lblUnit.Font = New-Object System.Drawing.Font("Georgia", 36)
+$lblUnit.ForeColor = [System.Drawing.Color]::LightGray
+$lblUnit.Location = New-Object System.Drawing.Point(510, 65)
+$lblUnit.Size = New-Object System.Drawing.Size(130, 70)
+$pnlBig.Controls.Add($lblUnit)
+
+$pnlPos = New-Object System.Windows.Forms.Panel
+$pnlPos.Location = New-Object System.Drawing.Point(265, 197)
+$pnlPos.Size = New-Object System.Drawing.Size(665, 75)
+$pnlPos.BorderStyle = "FixedSingle"
+$form.Controls.Add($pnlPos)
+
+$lblPos = New-Object System.Windows.Forms.Label
+$lblPos.Text = "Position:   36"
+$lblPos.Font = New-Object System.Drawing.Font("Consolas", 20, [System.Drawing.FontStyle]::Bold)
+$lblPos.Location = New-Object System.Drawing.Point(25, 20)
+$lblPos.Size = New-Object System.Drawing.Size(350, 38)
+$pnlPos.Controls.Add($lblPos)
+
+$lblAlarmState = New-Object System.Windows.Forms.Label
+$lblAlarmState.Text = "NORMAL"
+$lblAlarmState.Font = New-Object System.Drawing.Font("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
+$lblAlarmState.BackColor = [System.Drawing.Color]::ForestGreen
+$lblAlarmState.ForeColor = [System.Drawing.Color]::White
+$lblAlarmState.TextAlign = "MiddleCenter"
+$lblAlarmState.Location = New-Object System.Drawing.Point(470, 20)
+$lblAlarmState.Size = New-Object System.Drawing.Size(170, 34)
+$pnlPos.Controls.Add($lblAlarmState)
+
+# --- MIDDLE PROCESS & ZERO BUTTONS ---
+$btnZero = New-Object System.Windows.Forms.Button
+$btnZero.Text = "Set Zero (0 um)"
+$btnZero.Location = New-Object System.Drawing.Point(15, 284)
+$btnZero.Size = New-Object System.Drawing.Size(160, 42)
+$btnZero.BackColor = [System.Drawing.Color]::DarkOrange
+$btnZero.ForeColor = [System.Drawing.Color]::Black
+$btnZero.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
+$btnZero.FlatStyle = "Flat"
+$btnZero.Add_Click({
+    $script:VZero = $script:LatestVolts
+    [System.Windows.Forms.MessageBox]::Show("Zero offset calibrated to $($script:VZero) V", "Zero Calibrated")
+})
+$form.Controls.Add($btnZero)
+
+$btnProcess = New-Object System.Windows.Forms.Button
+$btnProcess.Text = "Process"
+$btnProcess.Location = New-Object System.Drawing.Point(340, 282)
+$btnProcess.Size = New-Object System.Drawing.Size(280, 46)
+$btnProcess.BackColor = [System.Drawing.Color]::FromArgb(229, 229, 0)
+$btnProcess.ForeColor = [System.Drawing.Color]::Black
+$btnProcess.Font = New-Object System.Drawing.Font("Georgia", 18, [System.Drawing.FontStyle]::Bold)
+$btnProcess.FlatStyle = "Flat"
+$form.Controls.Add($btnProcess)
+
+$btnNextRoll = New-Object System.Windows.Forms.Button
+$btnNextRoll.Text = "Next Roll (+1)"
+$btnNextRoll.Location = New-Object System.Drawing.Point(770, 284)
+$btnNextRoll.Size = New-Object System.Drawing.Size(160, 42)
+$btnNextRoll.BackColor = [System.Drawing.Color]::FromArgb(43, 120, 197)
+$btnNextRoll.ForeColor = [System.Drawing.Color]::White
+$btnNextRoll.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
+$btnNextRoll.FlatStyle = "Flat"
+$btnNextRoll.Add_Click({
+    $script:Rolls++
+    $lblRolls.Text = "Rolls:   $($script:Rolls)"
+})
+$form.Controls.Add($btnNextRoll)
+
+# --- 3x4 BLUE PARAMETER GRID ---
+# Row 1
+$tCycle   = New-Tile 15  340 215 78 "Cycle / min"
+$inCycle  = New-YellowInput $tCycle 52 36 110 "8"
+
+$tMeas    = New-Tile 245 340 215 78 "Measure"
+$inMeas   = New-YellowInput $tMeas 30 36 105 "0.1"
+$chkMeas  = New-Object System.Windows.Forms.CheckBox
+$chkMeas.Location = New-Object System.Drawing.Point(152, 40)
+$chkMeas.Size = New-Object System.Drawing.Size(24, 24)
+$chkMeas.Checked = $true
+$tMeas.Controls.Add($chkMeas)
+
+$tBolts   = New-Tile 475 340 215 78 "Number of Bolts"
+$inBolts  = New-YellowInput $tBolts 52 36 110 "24"
+
