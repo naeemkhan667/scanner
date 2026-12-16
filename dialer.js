@@ -123,6 +123,17 @@
     live: false,
     demo: false,
     timerId: null,
+    rafId: null,
+    needleBolt: 0,
+    animFromBolt: 0,
+    animToBolt: 0,
+    animFromUm: 0,
+    animToUm: 0,
+    animFromProfile: 0,
+    animBoltIndex: 0,
+    animStart: 0,
+    animDur: 1,
+    shownUm: 0,
     port: null,
     reader: null,
     writer: null,
@@ -218,7 +229,10 @@
       $("screen-" + s).classList.toggle("active", s === name);
     });
     refreshUi();
-    if (name === "display") drawDial();
+    if (name === "display") {
+      drawDial();
+      if (state.running) startAnimLoop();
+    }
   }
 
   function alarmState(um) {
@@ -253,7 +267,7 @@
     $("dMin").textContent = state.minUm.toFixed(1);
     $("dSigma").textContent = state.sigma2.toFixed(1);
     $("dTemp").textContent = Number(state.temp).toFixed(1);
-    $("dThickBox").textContent = t;
+    $("dThickBox").textContent = (state.shownUm || state.thickness).toFixed(1);
     const box = $("dThickBox");
     box.classList.remove("hi", "lo");
     const a = alarmState(state.thickness);
@@ -283,7 +297,75 @@
     return Math.max(0, +(t + wave + noise).toFixed(1));
   }
 
+  function wrapBolt(bolt1, bolts) {
+    let b = bolt1;
+    while (b < 1) b += bolts;
+    while (b > bolts) b -= bolts;
+    return b;
+  }
+
+  function nextNeedleTarget(fromBolt, toBolt, bolts, reverse) {
+    if (!fromBolt) return toBolt;
+    if (reverse) {
+      return toBolt > fromBolt ? toBolt - bolts : toBolt;
+    }
+    return toBolt < fromBolt ? toBolt + bolts : toBolt;
+  }
+
+  function startNeedleAnim(fromBolt, toBolt, fromUm, toUm, profileIndex, fromProfile) {
+    state.animFromBolt = fromBolt || toBolt;
+    state.animToBolt = nextNeedleTarget(fromBolt, toBolt, state.bolts, state.reverse);
+    state.animFromUm = fromUm;
+    state.animToUm = toUm;
+    state.animBoltIndex = profileIndex;
+    state.animFromProfile = fromProfile;
+    state.animStart = performance.now();
+    state.animDur = Math.max(80, pollIntervalMs());
+    startAnimLoop();
+  }
+
+  function animProgress(now) {
+    if (!state.animDur) return 1;
+    return Math.max(0, Math.min(1, (now - state.animStart) / state.animDur));
+  }
+
+  function currentNeedleBolt(now) {
+    if (!state.bolt) return 0;
+    const t = state.running ? animProgress(now) : 1;
+    const b = state.animFromBolt + (state.animToBolt - state.animFromBolt) * t;
+    return wrapBolt(b, state.bolts);
+  }
+
+  function startAnimLoop() {
+    if (state.rafId != null) return;
+    const step = (now) => {
+      state.rafId = null;
+      const t = animProgress(now);
+      state.needleBolt = currentNeedleBolt(now);
+      state.shownUm = state.animFromUm + (state.animToUm - state.animFromUm) * t;
+      if (state.animBoltIndex >= 0 && state.profile.length) {
+        state.profile[state.animBoltIndex] =
+          state.animFromProfile + (state.animToUm - state.animFromProfile) * t;
+      }
+      if (state.screen === "display") {
+        $("dThickBox").textContent = state.shownUm.toFixed(1);
+        drawDial();
+      }
+      if (state.running && t < 1) state.rafId = requestAnimationFrame(step);
+    };
+    state.rafId = requestAnimationFrame(step);
+  }
+
+  function stopAnimLoop() {
+    if (state.rafId != null) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = null;
+    }
+  }
+
   function pushSample(microns) {
+    const prevBolt = state.bolt;
+    const prevUm = state.shownUm || state.thickness || microns;
     state.thickness = microns;
     state.position += 1;
     const bolts = state.bolts;
@@ -296,7 +378,8 @@
     const offset = ((state.zeroRot - 1) % bolts + bolts) % bolts;
     idx = (idx + offset) % bolts;
     state.bolt = idx + 1;
-    state.profile[idx] = microns;
+    const fromProfile = state.profile[idx] != null ? state.profile[idx] : microns;
+    startNeedleAnim(prevBolt, state.bolt, prevUm, microns, idx, fromProfile);
 
     if (state.sampleCount === 0) {
       state.minUm = microns;
@@ -408,7 +491,8 @@
     ctx.stroke();
 
     if (state.bolt >= 1) {
-      const nAng = boltAngle(state.bolt, bolts);
+      const needle = state.needleBolt || state.bolt;
+      const nAng = boltAngle(needle, bolts);
       const nx = cx + (outerR - 6) * Math.cos(nAng);
       const ny = cy + (outerR - 6) * Math.sin(nAng);
       ctx.strokeStyle = "#eee";
@@ -636,6 +720,9 @@
     } else {
       state.running = false;
       stopTimer();
+      stopAnimLoop();
+      state.needleBolt = state.bolt;
+      state.shownUm = state.thickness;
       setStatus(state.live ? state.portName + " paused" : "Paused");
     }
     refreshUi();
@@ -699,6 +786,7 @@
   document.querySelectorAll(".nav-exit").forEach((b) =>
     b.addEventListener("click", () => {
       stopTimer();
+      stopAnimLoop();
       state.running = false;
       closeSerial();
       window.close();
