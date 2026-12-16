@@ -22,11 +22,43 @@
         <div class="cell empty"></div>
       </div>
 
+      <div class="serial-bar">
+        <label>Port
+          <select id="inPort" class="yin sm">
+            <option>COM1</option>
+            <option>COM2</option>
+            <option>COM3</option>
+            <option>COM4</option>
+            <option>COM5</option>
+            <option>COM6</option>
+            <option>COM7</option>
+            <option>COM8</option>
+          </select>
+        </label>
+        <label>Baud
+          <input id="inBaud" class="yin sm" type="number" value="57600" />
+        </label>
+        <label>Zero V
+          <input id="inVZero" class="yin sm" type="number" step="0.0001" value="0.31" />
+        </label>
+        <label>Ch
+          <select id="inChannel" class="yin sm">
+            <option value="0">0</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+          </select>
+        </label>
+        <label class="modbus-label">Modbus request
+          <input id="inModbus" class="yin hex" type="text" value="010300000008440C" spellcheck="false" />
+        </label>
+      </div>
+      <p class="serial-hint">Browser cannot force COM2/COM3 — click Connect, then pick the port named above.</p>
+
       <div class="process-row">
         <button type="button" id="btnProcessMain" class="btn yellow wide">Process</button>
         <button type="button" id="btnConnect" class="btn connect">Connect COM1</button>
       </div>
-      <p id="statusProcess" class="status">Ready — Connect COM1 for live scan, or Process for demo</p>
+      <p id="statusProcess" class="status">Ready — Connect COM for live scan, or Process for demo</p>
 
       <div class="tiles">
         <div class="tile">

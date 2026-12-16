@@ -3,21 +3,59 @@
  * Live COM via Web Serial (Chrome/Edge). Demo fallback if no port.
  *
  * Open in Chrome/Edge. Serial needs https or http://localhost (not always file://).
- * Example: dialer.html?target=15&bolts=24&cycleMin=8
+ * Example: dialer.html?port=COM2&baud=57600&vzero=0.31&channel=0&modbus=010300000008440C&scale=100.3
  */
 (function () {
   "use strict";
 
-  const MODBUS = new Uint8Array([0x01, 0x03, 0x00, 0x00, 0x00, 0x08, 0x44, 0x0c]);
-  const BAUD = 57600;
-
+  const DEFAULT_MODBUS = "010300000008440C";
   const $ = (id) => document.getElementById(id);
+  const Q = new URLSearchParams(location.search);
 
   function urlNum(key, fallback) {
-    const v = new URLSearchParams(location.search).get(key);
+    const v = Q.get(key);
     if (v === null || v === "") return fallback;
     const n = Number(v);
     return Number.isFinite(n) ? n : fallback;
+  }
+
+  function urlStr(key, fallback) {
+    const v = Q.get(key);
+    return v === null || v === "" ? fallback : v;
+  }
+
+  function normalizePort(name) {
+    const s = String(name || "COM1").trim().toUpperCase();
+    return /^COM\d+$/.test(s) ? s : "COM1";
+  }
+
+  function crc16Modbus(bytes) {
+    let crc = 0xffff;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i];
+      for (let b = 0; b < 8; b++) crc = crc & 1 ? (crc >> 1) ^ 0xa001 : crc >> 1;
+    }
+    return crc & 0xffff;
+  }
+
+  function parseModbusHex(hex) {
+    const clean = String(hex || "").replace(/[^0-9a-fA-F]/g, "");
+    if (clean.length < 4 || clean.length % 2 !== 0) {
+      throw new Error("Modbus hex must be even length");
+    }
+    const bytes = [];
+    for (let i = 0; i < clean.length; i += 2) bytes.push(parseInt(clean.slice(i, i + 2), 16));
+    if (bytes.length === 6) {
+      const crc = crc16Modbus(bytes);
+      bytes.push(crc & 0xff, (crc >> 8) & 0xff);
+    }
+    return new Uint8Array(bytes);
+  }
+
+  function modbusToHex(u8) {
+    return Array.from(u8)
+      .map((b) => b.toString(16).padStart(2, "0").toUpperCase())
+      .join("");
   }
 
   const state = {
@@ -34,7 +72,7 @@
     resL: 20,
     resM: 10,
     resH: 5,
-    product: new URLSearchParams(location.search).get("product") || "",
+    product: Q.get("product") || "",
     rolls: Math.max(0, Math.round(urlNum("rolls", 0))),
     alarmOn: true,
     bubble: "Sensor",
@@ -42,7 +80,11 @@
     zeroRot: 1,
     headerScale: urlNum("scale", 100.3),
     boltRot: 24,
-    vZero: 0.31,
+    portName: normalizePort(urlStr("port", "COM1")),
+    baud: Math.max(1200, Math.round(urlNum("baud", 57600))),
+    channel: Math.max(0, Math.min(2, Math.round(urlNum("channel", 0)))),
+    modbusHex: urlStr("modbus", DEFAULT_MODBUS).replace(/\s/g, "").toUpperCase(),
+    vZero: urlNum("vzero", 0.31),
     position: 0,
     bolt: 0,
     thickness: 0,
@@ -63,7 +105,7 @@
     reader: null,
     writer: null,
     rx: [],
-    status: "Ready — Connect COM1 for live scan, or Process for demo",
+    status: "Ready — Connect COM for live scan, or Process for demo",
   };
 
   function rebuildProfile() {
@@ -102,6 +144,15 @@
     state.headerScale = n("inHeader", state.headerScale);
     state.boltRot = Math.round(n("inBoltRot", state.boltRot));
     if (state.boltRot >= 4) state.bolts = state.boltRot;
+    state.portName = normalizePort($("inPort").value);
+    state.baud = Math.max(1200, Math.round(n("inBaud", state.baud)));
+    state.vZero = n("inVZero", state.vZero);
+    state.channel = Math.max(0, Math.min(2, Math.round(n("inChannel", state.channel))));
+    try {
+      const frame = parseModbusHex($("inModbus").value);
+      state.modbusHex = modbusToHex(frame);
+      $("inModbus").value = state.modbusHex;
+    } catch (_) {}
     rebuildProfile();
   }
 
@@ -122,6 +173,11 @@
     $("inZeroRot").value = state.zeroRot;
     $("inHeader").value = state.headerScale;
     $("inBoltRot").value = state.boltRot;
+    $("inPort").value = state.portName;
+    $("inBaud").value = state.baud;
+    $("inVZero").value = state.vZero;
+    $("inChannel").value = String(state.channel);
+    $("inModbus").value = state.modbusHex;
   }
 
   function setStatus(text, kind) {
@@ -191,7 +247,9 @@
     $("btnAlarmToggle").setAttribute("aria-pressed", String(state.alarmOn));
     $("btnReverse").textContent = state.reverse ? "Reverse ON" : "Reverse";
     $("btnConnect").classList.toggle("ok", state.live);
-    $("btnConnect").textContent = state.live ? "COM1 live" : "Connect COM1";
+    $("btnConnect").textContent = state.live
+      ? state.portName + " live"
+      : "Connect " + state.portName;
   }
 
   function demoThickness(bolt1) {
@@ -375,20 +433,22 @@
   async function liveSample() {
     if (!state.writer || !state.reader) return;
     state.rx.length = 0;
-    await state.writer.write(MODBUS);
+    const frame = parseModbusHex(state.modbusHex);
+    await state.writer.write(frame);
     const buf = await readExact(21, 400);
     if (!buf) {
-      setStatus("COM1: no reply (check wiring / 57600)", "err");
+      setStatus(state.portName + ": no reply (check wiring / " + state.baud + ")", "err");
       return;
     }
-    const raw = (buf[3] << 8) | buf[4];
+    const off = 3 + state.channel * 2;
+    const raw = (buf[off] << 8) | buf[off + 1];
     const volts = ((raw - 32768) / 32768) * 10;
     const scale = state.headerScale > 0 ? state.headerScale : 100;
     const microns = Math.max(0, (volts - state.vZero) * scale);
     state.volts = volts;
     pushSample(+microns.toFixed(2));
     setStatus(
-      `COM1 live  ${microns.toFixed(1)} µm  ${volts.toFixed(4)} V  bolt ${state.bolt}/${state.bolts}`,
+      `${state.portName} live  Ch${state.channel}  ${microns.toFixed(1)} µm  ${volts.toFixed(4)} V  bolt ${state.bolt}/${state.bolts}`,
       "live"
     );
   }
@@ -424,15 +484,49 @@
     }
   }
 
+  async function closeSerial() {
+    try {
+      if (state.reader) {
+        await state.reader.cancel();
+        state.reader.releaseLock();
+      }
+    } catch (_) {}
+    try {
+      if (state.writer) state.writer.releaseLock();
+    } catch (_) {}
+    try {
+      if (state.port) await state.port.close();
+    } catch (_) {}
+    state.reader = null;
+    state.writer = null;
+    state.port = null;
+    state.live = false;
+  }
+
   async function connectSerial() {
+    readInputs();
     if (!navigator.serial) {
       setStatus("Web Serial needs Chrome or Edge", "err");
       alert("Live COM needs Google Chrome or Microsoft Edge.\nDemo Process still works.");
       return;
     }
     try {
+      parseModbusHex(state.modbusHex);
+    } catch (err) {
+      setStatus("Bad Modbus request: " + err.message, "err");
+      return;
+    }
+    if (state.live) await closeSerial();
+    try {
+      setStatus("Pick " + state.portName + " in the browser list…");
       const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: BAUD, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 255 });
+      await port.open({
+        baudRate: state.baud,
+        dataBits: 8,
+        stopBits: 1,
+        parity: "none",
+        bufferSize: 255,
+      });
       try {
         await port.setSignals({ dataTerminalReady: true, requestToSend: true });
       } catch (_) {}
@@ -441,7 +535,10 @@
       state.writer = port.writable.getWriter();
       state.live = true;
       state.demo = false;
-      setStatus("COM1 connected — click Process to scan", "live");
+      setStatus(
+        state.portName + " connected @ " + state.baud + " — click Process to scan",
+        "live"
+      );
       refreshUi();
     } catch (err) {
       setStatus("COM connect cancelled or failed: " + err.message, "err");
@@ -454,15 +551,15 @@
       state.running = true;
       if (!state.live) {
         state.demo = true;
-        setStatus("Demo mode (no COM) — Connect COM1 for live scanner", "live");
+        setStatus("Demo mode (no COM) — Connect " + state.portName + " for live scanner", "live");
       } else {
-        setStatus("COM1 scanning…", "live");
+        setStatus(state.portName + " scanning…", "live");
       }
       startTimer();
     } else {
       state.running = false;
       stopTimer();
-      setStatus(state.live ? "COM1 paused" : "Paused");
+      setStatus(state.live ? state.portName + " paused" : "Paused");
     }
     refreshUi();
     if (state.screen === "display") drawDial();
@@ -525,6 +622,7 @@
     b.addEventListener("click", () => {
       stopTimer();
       state.running = false;
+      closeSerial();
       window.close();
       setStatus("Close this browser tab to exit");
     })
@@ -535,7 +633,7 @@
     else document.exitFullscreen?.();
   });
 
-  ["inCycle", "inMeasure", "inBolts", "inTarget", "inHigh", "inLow", "inResL", "inResM", "inResH", "inZeroRot", "inHeader", "inBoltRot"].forEach(
+  ["inCycle", "inMeasure", "inBolts", "inTarget", "inHigh", "inLow", "inResL", "inResM", "inResH", "inZeroRot", "inHeader", "inBoltRot", "inPort", "inBaud", "inVZero", "inChannel", "inModbus"].forEach(
     (id) => $(id).addEventListener("change", () => {
       readInputs();
       refreshUi();
