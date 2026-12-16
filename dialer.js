@@ -1,53 +1,52 @@
 /**
- * Film thickness Display dialer — browser demo (no Node).
- * Params from URL query string and/or the form fields.
+ * Blown-film thickness HMI — Process / More / Display
+ * Live COM via Web Serial (Chrome/Edge). Demo fallback if no port.
  *
- * Example:
- *   dialer.html?target=15&high=18&low=12&bolts=24&cycleMin=8&product=PE&temp=47.2
+ * Open in Chrome/Edge. Serial needs https or http://localhost (not always file://).
+ * Example: dialer.html?target=15&bolts=24&cycleMin=8
  */
-
 (function () {
   "use strict";
 
-  const canvas = document.getElementById("stage");
-  const ctx = canvas.getContext("2d");
-  const statusLine = document.getElementById("statusLine");
+  const MODBUS = new Uint8Array([0x01, 0x03, 0x00, 0x00, 0x00, 0x08, 0x44, 0x0c]);
+  const BAUD = 57600;
 
-  const defaults = {
-    target: 15,
-    high: 18,
-    low: 12,
-    bolts: 24,
-    cycleMin: 8,
-    temp: 47.2,
-    product: "",
-    rolls: 0,
-  };
+  const $ = (id) => document.getElementById(id);
 
-  function readUrlParams() {
-    const q = new URLSearchParams(location.search);
-    const num = (key, fallback) => {
-      const v = q.get(key);
-      if (v === null || v === "") return fallback;
-      const n = Number(v);
-      return Number.isFinite(n) ? n : fallback;
-    };
-    return {
-      target: num("target", defaults.target),
-      high: num("high", defaults.high),
-      low: num("low", defaults.low),
-      bolts: Math.max(4, Math.round(num("bolts", defaults.bolts))),
-      cycleMin: Math.max(0.1, num("cycleMin", defaults.cycleMin)),
-      temp: num("temp", defaults.temp),
-      product: q.get("product") ?? defaults.product,
-      rolls: Math.max(0, Math.round(num("rolls", defaults.rolls))),
-    };
+  function urlNum(key, fallback) {
+    const v = new URLSearchParams(location.search).get(key);
+    if (v === null || v === "") return fallback;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
   }
 
   const state = {
-    ...readUrlParams(),
+    screen: "process",
+    cycleMin: urlNum("cycleMin", 8),
+    measure: urlNum("measure", 0.1),
+    measureOn: true,
+    bolts: Math.max(4, Math.round(urlNum("bolts", 24))),
+    temp: urlNum("temp", 25),
+    target: urlNum("target", 15),
+    high: urlNum("high", 0),
+    low: urlNum("low", 0),
+    lang: "English",
+    resL: 20,
+    resM: 10,
+    resH: 5,
+    product: new URLSearchParams(location.search).get("product") || "",
+    rolls: Math.max(0, Math.round(urlNum("rolls", 0))),
+    alarmOn: true,
+    bubble: "Sensor",
+    reverse: false,
+    zeroRot: 1,
+    headerScale: urlNum("scale", 100.3),
+    boltRot: 24,
+    vZero: 0.31,
     position: 0,
+    bolt: 0,
     thickness: 0,
+    volts: 0.31,
     profile: [],
     maxUm: 0,
     avgUm: 0,
@@ -56,78 +55,168 @@
     sumUm: 0,
     sumSqUm: 0,
     sampleCount: 0,
-    isRunning: false,
+    running: false,
+    live: false,
+    demo: false,
     timerId: null,
-    status: "Ready — click Process for demo scan",
+    port: null,
+    reader: null,
+    writer: null,
+    rx: [],
+    status: "Ready — Connect COM1 for live scan, or Process for demo",
   };
 
   function rebuildProfile() {
     const n = state.bolts;
     const next = new Array(n);
-    for (let i = 0; i < n; i++) {
-      next[i] = state.profile[i] != null ? state.profile[i] : state.target;
-    }
+    for (let i = 0; i < n; i++) next[i] = state.profile[i] != null ? state.profile[i] : state.target;
     state.profile = next;
   }
 
-  function stepMs() {
-    return (state.cycleMin * 60 * 1000) / state.bolts;
-  }
-
-  function fillFormFromState() {
-    document.getElementById("pTarget").value = state.target;
-    document.getElementById("pHigh").value = state.high;
-    document.getElementById("pLow").value = state.low;
-    document.getElementById("pBolts").value = state.bolts;
-    document.getElementById("pCycleMin").value = state.cycleMin;
-    document.getElementById("pTemp").value = state.temp;
-    document.getElementById("pProduct").value = state.product;
-    document.getElementById("pRolls").value = state.rolls;
-  }
-
-  function applyFormToState() {
-    const n = (id, fallback) => {
-      const v = Number(document.getElementById(id).value);
-      return Number.isFinite(v) ? v : fallback;
+  function readInputs() {
+    const n = (id, fb) => {
+      const el = $(id);
+      if (!el) return fb;
+      const v = Number(el.value);
+      return Number.isFinite(v) ? v : fb;
     };
-    state.target = n("pTarget", state.target);
-    state.high = n("pHigh", state.high);
-    state.low = n("pLow", state.low);
-    state.bolts = Math.max(4, Math.round(n("pBolts", state.bolts)));
-    state.cycleMin = Math.max(0.1, n("pCycleMin", state.cycleMin));
-    state.temp = n("pTemp", state.temp);
-    state.product = document.getElementById("pProduct").value;
-    state.rolls = Math.max(0, Math.round(n("pRolls", state.rolls)));
-    rebuildProfile();
-    if (state.position > state.bolts) state.position = state.bolts;
-    state.status = `Params applied — full cycle ${state.cycleMin} min (${(stepMs() / 1000).toFixed(1)} s / bolt)`;
-    updateStatus();
-    draw();
-    // keep timer pace in sync if running
-    if (state.isRunning) {
-      stopTimer();
-      startTimer();
+    state.cycleMin = Math.max(0.1, n("inCycle", state.cycleMin));
+    state.measure = Math.max(0.1, n("inMeasure", state.measure));
+    state.measureOn = $("chkMeasure").checked;
+    state.bolts = Math.max(4, Math.round(n("inBolts", state.bolts)));
+    state.temp = n("inTemp", state.temp);
+    if ($("inTemp").tagName !== "INPUT") {
+      /* display div */
+    } else {
+      state.temp = n("inTemp", state.temp);
     }
+    state.target = n("inTarget", state.target);
+    state.high = n("inHigh", state.high);
+    state.low = n("inLow", state.low);
+    state.lang = $("inLang").value;
+    state.resL = n("inResL", state.resL);
+    state.resM = n("inResM", state.resM);
+    state.resH = n("inResH", state.resH);
+    state.bubble = $("inBubble").value || "Sensor";
+    state.zeroRot = Math.round(n("inZeroRot", state.zeroRot));
+    state.headerScale = n("inHeader", state.headerScale);
+    state.boltRot = Math.round(n("inBoltRot", state.boltRot));
+    if (state.boltRot >= 4) state.bolts = state.boltRot;
+    rebuildProfile();
   }
 
-  function boltAngle(bolt1Based, bolts) {
-    return (2 * Math.PI * (bolt1Based - 1)) / bolts - Math.PI / 2;
+  function fillInputs() {
+    $("inCycle").value = state.cycleMin;
+    $("inMeasure").value = state.measure;
+    $("chkMeasure").checked = state.measureOn;
+    $("inBolts").value = state.bolts;
+    $("inTemp").textContent = String(state.temp);
+    $("inTarget").value = state.target;
+    $("inHigh").value = state.high;
+    $("inLow").value = state.low;
+    $("inLang").value = state.lang;
+    $("inResL").value = state.resL;
+    $("inResM").value = state.resM;
+    $("inResH").value = state.resH;
+    $("inBubble").value = state.bubble;
+    $("inZeroRot").value = state.zeroRot;
+    $("inHeader").value = state.headerScale;
+    $("inBoltRot").value = state.boltRot;
   }
 
-  /** Demo thickness: mild wave around target, varies by bolt */
-  function demoThickness(bolt1Based) {
+  function setStatus(text, kind) {
+    state.status = text;
+    ["statusProcess", "statusMore", "statusDisplay"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = "status" + (kind ? " " + kind : "");
+    });
+  }
+
+  function showScreen(name) {
+    state.screen = name;
+    ["process", "more", "display"].forEach((s) => {
+      $("screen-" + s).classList.toggle("active", s === name);
+    });
+    refreshUi();
+    if (name === "display") drawDial();
+  }
+
+  function alarmState(um) {
+    if (!state.alarmOn) return "ok";
+    if (state.high > 0 && um > state.high) return "hi";
+    if (state.low !== 0 && um < state.low) return "lo";
+    const dev = Math.abs(um - state.target);
+    if (dev > state.resL) return "hi";
+    if (dev > state.resM) return "mid";
+    return "ok";
+  }
+
+  function refreshUi() {
+    const t = state.thickness.toFixed(1);
+    $("pRolls").textContent = state.rolls;
+    $("mRolls").textContent = state.rolls;
+    $("pPos").textContent = state.position;
+    $("mPos").textContent = state.position;
+    $("pThickBig").textContent = t;
+    $("mThickBig").textContent = t;
+    $("inThick").value = t;
+    $("inTemp").textContent = Number(state.temp).toFixed(0);
+
+    $("dHigh").textContent = Number(state.high).toFixed(1);
+    $("dTarget").textContent = Number(state.target).toFixed(1);
+    $("dLow").textContent = Number(state.low).toFixed(1);
+    $("dProduct").textContent = state.product;
+    $("dRolls").textContent = state.rolls;
+    $("dPos").textContent = state.position;
+    $("dMax").textContent = state.maxUm.toFixed(1);
+    $("dAvg").textContent = state.avgUm.toFixed(1);
+    $("dMin").textContent = state.minUm.toFixed(1);
+    $("dSigma").textContent = state.sigma2.toFixed(1);
+    $("dTemp").textContent = Number(state.temp).toFixed(1);
+    $("dThickBox").textContent = t;
+    const box = $("dThickBox");
+    box.classList.remove("hi", "lo");
+    const a = alarmState(state.thickness);
+    if (a === "hi") box.classList.add("hi");
+    if (a === "lo") box.classList.add("lo");
+    $("dBubble").classList.toggle("off", !state.running);
+
+    $("btnProcessMain").textContent = state.running ? "Running..." : "Process";
+    $("btnProcessMain").classList.toggle("running", state.running);
+    $("btnProcessMore").textContent = state.running ? "Running..." : "Process";
+    $("btnProcessMore").classList.toggle("running", state.running);
+    $("btnAlarmToggle").classList.toggle("on", state.alarmOn);
+    $("btnAlarmToggle").setAttribute("aria-pressed", String(state.alarmOn));
+    $("btnReverse").textContent = state.reverse ? "Reverse ON" : "Reverse";
+    $("btnConnect").classList.toggle("ok", state.live);
+    $("btnConnect").textContent = state.live ? "COM1 live" : "Connect COM1";
+  }
+
+  function demoThickness(bolt1) {
     const t = state.target;
     const wave =
-      Math.sin(((bolt1Based - 1) / state.bolts) * Math.PI * 2) * 2.2 +
-      Math.sin(((bolt1Based - 1) / state.bolts) * Math.PI * 6) * 0.8;
-    const noise = (Math.random() - 0.5) * 0.6;
+      Math.sin(((bolt1 - 1) / state.bolts) * Math.PI * 2) * 2.2 +
+      Math.sin(((bolt1 - 1) / state.bolts) * Math.PI * 6) * 0.8;
+    const noise = (Math.random() - 0.5) * 0.4;
     return Math.max(0, +(t + wave + noise).toFixed(1));
   }
 
   function pushSample(microns) {
     state.thickness = microns;
-    state.position = (state.position % state.bolts) + 1;
-    state.profile[state.position - 1] = microns;
+    state.position += 1;
+    const bolts = state.bolts;
+    let idx;
+    if (state.reverse) {
+      idx = (bolts - ((state.position - 1) % bolts)) % bolts;
+    } else {
+      idx = (state.position - 1) % bolts;
+    }
+    const offset = ((state.zeroRot - 1) % bolts + bolts) % bolts;
+    idx = (idx + offset) % bolts;
+    state.bolt = idx + 1;
+    state.profile[idx] = microns;
 
     if (state.sampleCount === 0) {
       state.minUm = microns;
@@ -140,112 +229,57 @@
     state.sumSqUm += microns * microns;
     state.sampleCount++;
     state.avgUm = +(state.sumUm / state.sampleCount).toFixed(1);
-
     if (state.sampleCount > 1) {
       const mean = state.sumUm / state.sampleCount;
-      let variance = state.sumSqUm / state.sampleCount - mean * mean;
-      if (variance < 0) variance = 0;
-      state.sigma2 = +(2 * Math.sqrt(variance)).toFixed(1);
+      let v = state.sumSqUm / state.sampleCount - mean * mean;
+      if (v < 0) v = 0;
+      state.sigma2 = +(2 * Math.sqrt(v)).toFixed(1);
     }
-
-    state.status = `Demo live — bolt ${state.position}/${state.bolts}  ${microns} µm`;
-    updateStatus();
-    draw();
+    refreshUi();
+    if (state.screen === "display") drawDial();
   }
 
-  function updateStatus() {
-    statusLine.textContent = state.status;
-    statusLine.style.color = state.isRunning ? "#7CFC00" : "#FFD700";
+  function boltAngle(bolt1, bolts) {
+    return (2 * Math.PI * (bolt1 - 1)) / bolts - Math.PI / 2;
   }
 
-  function draw() {
+  function drawDial() {
+    const canvas = $("dialCanvas");
+    const ctx = canvas.getContext("2d");
     const W = canvas.width;
     const H = canvas.height;
     const bolts = state.bolts;
     const target = Math.max(0.1, state.target);
-
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#1c3048";
+    ctx.fillStyle = "#15202b";
     ctx.fillRect(0, 0, W, H);
 
-    // Left panels
-    ctx.fillStyle = "rgb(160,200,230)";
-    ctx.fillRect(20, 20, 250, 210);
-    ctx.fillRect(20, 420, 250, 160);
+    const cx = W / 2;
+    const cy = H / 2 + 8;
+    const outerR = Math.min(W, H) * 0.38;
+    const labelR = outerR + 22;
+    const baseR = outerR * 0.72;
 
-    ctx.fillStyle = "#000";
-    ctx.font = "bold 14px Segoe UI, sans-serif";
-    const lines = [
-      [`High alarm:  ${state.high.toFixed(1)}`, 30],
-      [`Target:      ${state.target.toFixed(1)}`, 55],
-      [`Low alarm:   ${state.low.toFixed(1)}`, 80],
-      [`Product:     ${state.product}`, 105],
-      [`Data`, 140],
-      [`Rolls:       ${state.rolls}`, 165],
-      [`Position:    ${state.position}`, 190],
-    ];
-    for (const [text, y] of lines) ctx.fillText(text, 30, y);
-
-    // Big thickness
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(20, 250, 250, 140);
-    ctx.strokeStyle = "#000";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(20, 250, 250, 140);
-
-    let thickColor = "#000";
-    if (state.high > 0 && state.thickness > state.high) thickColor = "#c00";
-    else if (state.low > 0 && state.thickness < state.low && state.sampleCount > 0)
-      thickColor = "#d60";
-    ctx.fillStyle = thickColor;
-    ctx.font = "bold 64px Consolas, monospace";
-    ctx.fillText(state.thickness.toFixed(1), 50, 345);
-
-    ctx.fillStyle = "#000";
-    ctx.font = "bold 15px Consolas, monospace";
-    ctx.fillText(`MAX:  ${state.maxUm.toFixed(1)}`, 30, 450);
-    ctx.fillText(`AVG:  ${state.avgUm.toFixed(1)}`, 30, 475);
-    ctx.fillText(`MIN:  ${state.minUm.toFixed(1)}`, 30, 500);
-    ctx.fillText(`2σ:   ${state.sigma2.toFixed(1)}`, 30, 525);
-    ctx.fillText(`Temp: ${state.temp.toFixed(1)}`, 30, 550);
-
-    ctx.fillStyle = state.isRunning ? "#7CFC00" : "#FFD700";
-    ctx.font = "13px Segoe UI, sans-serif";
-    ctx.fillText(state.status, 290, 36);
-    ctx.fillStyle = "#ccc";
-    ctx.fillText(
-      `Cycle: ${state.cycleMin} min  |  step: ${(stepMs() / 1000).toFixed(1)} s  |  bolts: ${bolts}`,
-      290,
-      56
-    );
-
-    // Dialer
-    const cx = 620;
-    const cy = 320;
-    const outerR = 250;
-    const labelR = 275;
-    const baseR = 180;
-
-    ctx.strokeStyle = "#fff";
+    ctx.strokeStyle = "#d0d8e0";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(180,220,240,0.9)";
+    ctx.strokeStyle = "rgba(180,210,230,0.7)";
     ctx.lineWidth = 1;
-    for (const frac of [0.25, 0.5, 0.75, 1]) {
+    for (const f of [0.25, 0.5, 0.75, 1]) {
       ctx.beginPath();
-      ctx.arc(cx, cy, baseR * frac, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseR * f, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Rim arcs by alarm
     for (let b = 1; b <= bolts; b++) {
       const um = state.profile[b - 1] ?? target;
-      let color = "#32cd32";
-      if (state.high > 0 && um > state.high) color = "#f00";
-      else if (state.low > 0 && um < state.low) color = "#ffd700";
+      const a = alarmState(um);
+      let color = "#3c3";
+      if (a === "hi") color = "#f22";
+      else if (a === "lo" || a === "mid") color = "#fc0";
       const start = -Math.PI / 2 + ((b - 1) * 2 * Math.PI) / bolts;
       const end = start + (2 * Math.PI) / bolts;
       ctx.strokeStyle = color;
@@ -255,7 +289,6 @@
       ctx.stroke();
     }
 
-    // Spokes + numbers
     ctx.strokeStyle = "rgba(200,230,255,0.85)";
     ctx.lineWidth = 1;
     ctx.fillStyle = "#fff";
@@ -266,19 +299,15 @@
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + outerR * Math.cos(ang), cy + outerR * Math.sin(ang));
       ctx.stroke();
-      const lx = cx + labelR * Math.cos(ang);
-      const ly = cy + labelR * Math.sin(ang);
-      ctx.fillText(String(b), lx - 8, ly + 4);
+      ctx.fillText(String(b), cx + labelR * Math.cos(ang) - 8, cy + labelR * Math.sin(ang) + 4);
     }
 
-    // Target circle
-    ctx.strokeStyle = "#0f0";
+    ctx.strokeStyle = "#3f3";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Profile polygon
     const pts = [];
     for (let i = 0; i < bolts; i++) {
       const ang = boltAngle(i + 1, bolts);
@@ -292,19 +321,17 @@
     ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
     ctx.closePath();
-    ctx.fillStyle = "rgba(0,200,80,0.25)";
+    ctx.fillStyle = "rgba(40,180,80,0.25)";
     ctx.fill();
-    ctx.strokeStyle = "#0f0";
+    ctx.strokeStyle = "#6f6";
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Needle
-    if (state.position >= 1) {
-      const pos = Math.min(bolts, Math.max(1, state.position));
-      const nAng = boltAngle(pos, bolts);
-      const nx = cx + (outerR - 8) * Math.cos(nAng);
-      const ny = cy + (outerR - 8) * Math.sin(nAng);
-      ctx.strokeStyle = "#0f0";
+    if (state.bolt >= 1) {
+      const nAng = boltAngle(state.bolt, bolts);
+      const nx = cx + (outerR - 6) * Math.cos(nAng);
+      const ny = cy + (outerR - 6) * Math.sin(nAng);
+      ctx.strokeStyle = "#eee";
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
@@ -315,63 +342,205 @@
       ctx.arc(nx, ny, 6, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = "#0f0";
+    ctx.fillStyle = "#3f3";
     ctx.beginPath();
     ctx.arc(cx, cy, 5, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  function tick() {
-    if (!state.isRunning) return;
-    pushSample(demoThickness(state.position % state.bolts + 1));
+  function pollIntervalMs() {
+    if (state.live) return Math.max(100, state.measure * 1000);
+    return (state.cycleMin * 60 * 1000) / state.bolts;
+  }
+
+  async function readExact(n, timeoutMs) {
+    const start = Date.now();
+    while (state.rx.length < n) {
+      if (!state.reader) throw new Error("Serial closed");
+      const remain = timeoutMs - (Date.now() - start);
+      if (remain <= 0) return null;
+      const chunk = await Promise.race([
+        state.reader.read(),
+        new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remain)),
+      ]);
+      if (chunk && chunk.timeout) return null;
+      if (chunk.done) throw new Error("Serial ended");
+      if (chunk.value) {
+        for (let i = 0; i < chunk.value.length; i++) state.rx.push(chunk.value[i]);
+      }
+    }
+    return state.rx.splice(0, n);
+  }
+
+  async function liveSample() {
+    if (!state.writer || !state.reader) return;
+    state.rx.length = 0;
+    await state.writer.write(MODBUS);
+    const buf = await readExact(21, 400);
+    if (!buf) {
+      setStatus("COM1: no reply (check wiring / 57600)", "err");
+      return;
+    }
+    const raw = (buf[3] << 8) | buf[4];
+    const volts = ((raw - 32768) / 32768) * 10;
+    const scale = state.headerScale > 0 ? state.headerScale : 100;
+    const microns = Math.max(0, (volts - state.vZero) * scale);
+    state.volts = volts;
+    pushSample(+microns.toFixed(2));
+    setStatus(
+      `COM1 live  ${microns.toFixed(1)} µm  ${volts.toFixed(4)} V  bolt ${state.bolt}/${state.bolts}`,
+      "live"
+    );
+  }
+
+  async function tick() {
+    if (!state.running || !state.measureOn) return;
+    try {
+      if (state.live) await liveSample();
+      else {
+        const nextBolt = (state.position % state.bolts) + 1;
+        pushSample(demoThickness(nextBolt));
+        setStatus(`Demo scan  bolt ${state.bolt}/${state.bolts}  ${state.thickness.toFixed(1)} µm`, "live");
+      }
+    } catch (err) {
+      setStatus("Scan error: " + err.message, "err");
+    }
   }
 
   function startTimer() {
     stopTimer();
-    state.timerId = setInterval(tick, stepMs());
+    const loop = async () => {
+      if (!state.running) return;
+      await tick();
+      if (state.running) state.timerId = setTimeout(loop, pollIntervalMs());
+    };
+    state.timerId = setTimeout(loop, 0);
   }
 
   function stopTimer() {
     if (state.timerId != null) {
-      clearInterval(state.timerId);
+      clearTimeout(state.timerId);
       state.timerId = null;
     }
   }
 
-  function toggleProcess() {
-    const btn = document.getElementById("btnProcess");
-    if (!state.isRunning) {
-      applyFormToState();
-      state.isRunning = true;
-      btn.textContent = "Running...";
-      btn.classList.add("running");
-      state.status = `Demo scanning — ${state.cycleMin} min / revolution`;
-      updateStatus();
-      startTimer();
-      tick(); // first sample immediately
-    } else {
-      state.isRunning = false;
-      stopTimer();
-      btn.textContent = "Process";
-      btn.classList.remove("running");
-      state.status = "Paused";
-      updateStatus();
-      draw();
+  async function connectSerial() {
+    if (!navigator.serial) {
+      setStatus("Web Serial needs Chrome or Edge", "err");
+      alert("Live COM needs Google Chrome or Microsoft Edge.\nDemo Process still works.");
+      return;
     }
+    try {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: BAUD, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 255 });
+      try {
+        await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+      } catch (_) {}
+      state.port = port;
+      state.reader = port.readable.getReader();
+      state.writer = port.writable.getWriter();
+      state.live = true;
+      state.demo = false;
+      setStatus("COM1 connected — click Process to scan", "live");
+      refreshUi();
+    } catch (err) {
+      setStatus("COM connect cancelled or failed: " + err.message, "err");
+    }
+  }
+
+  function toggleProcess() {
+    readInputs();
+    if (!state.running) {
+      state.running = true;
+      if (!state.live) {
+        state.demo = true;
+        setStatus("Demo mode (no COM) — Connect COM1 for live scanner", "live");
+      } else {
+        setStatus("COM1 scanning…", "live");
+      }
+      startTimer();
+    } else {
+      state.running = false;
+      stopTimer();
+      setStatus(state.live ? "COM1 paused" : "Paused");
+    }
+    refreshUi();
+    if (state.screen === "display") drawDial();
   }
 
   // Init
   rebuildProfile();
-  fillFormFromState();
-  updateStatus();
-  draw();
+  fillInputs();
+  refreshUi();
+  setStatus(state.status);
 
-  document.getElementById("btnApply").addEventListener("click", applyFormToState);
-  document.getElementById("btnProcess").addEventListener("click", toggleProcess);
-  document.getElementById("btnDisplay").addEventListener("click", draw);
-  document.getElementById("btnNextRoll").addEventListener("click", () => {
-    state.rolls += 1;
-    document.getElementById("pRolls").value = state.rolls;
-    draw();
+  $("btnConnect").addEventListener("click", connectSerial);
+  $("btnProcessMain").addEventListener("click", toggleProcess);
+  $("btnProcessMore").addEventListener("click", toggleProcess);
+  $("btnMore").addEventListener("click", () => {
+    readInputs();
+    showScreen("more");
   });
+  $("btnBack").addEventListener("click", () => {
+    readInputs();
+    showScreen("process");
+  });
+  document.querySelectorAll(".nav-display").forEach((b) =>
+    b.addEventListener("click", () => {
+      readInputs();
+      showScreen("display");
+    })
+  );
+  $("btnDispProcess").addEventListener("click", () => showScreen("process"));
+  $("btnAlarmToggle").addEventListener("click", () => {
+    state.alarmOn = !state.alarmOn;
+    refreshUi();
+    if (state.screen === "display") drawDial();
+  });
+  $("btnReverse").addEventListener("click", () => {
+    state.reverse = !state.reverse;
+    refreshUi();
+  });
+  $("btnRollPlus").addEventListener("click", () => {
+    state.rolls += 1;
+    refreshUi();
+  });
+  $("btnRollMinus").addEventListener("click", () => {
+    state.rolls = Math.max(0, state.rolls - 1);
+    refreshUi();
+  });
+  $("btnRollReset").addEventListener("click", () => {
+    state.rolls = 0;
+    refreshUi();
+  });
+  document.querySelectorAll(".nav-min").forEach((b) =>
+    b.addEventListener("click", () => document.body.classList.add("minimized"))
+  );
+  document.body.addEventListener("click", (e) => {
+    if (document.body.classList.contains("minimized") && e.target === document.body) {
+      document.body.classList.remove("minimized");
+    }
+  });
+  document.querySelectorAll(".nav-exit").forEach((b) =>
+    b.addEventListener("click", () => {
+      stopTimer();
+      state.running = false;
+      window.close();
+      setStatus("Close this browser tab to exit");
+    })
+  );
+  $("btnFull").addEventListener("click", () => {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) el.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+
+  ["inCycle", "inMeasure", "inBolts", "inTarget", "inHigh", "inLow", "inResL", "inResM", "inResH", "inZeroRot", "inHeader", "inBoltRot"].forEach(
+    (id) => $(id).addEventListener("change", () => {
+      readInputs();
+      refreshUi();
+      if (state.screen === "display") drawDial();
+    })
+  );
+  $("chkMeasure").addEventListener("change", readInputs);
 })();
