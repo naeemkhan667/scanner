@@ -9,19 +9,41 @@
   "use strict";
 
   const DEFAULT_MODBUS = "010300000008440C";
+  const STORE_KEY = "filmHmiParams";
   const $ = (id) => document.getElementById(id);
   const Q = new URLSearchParams(location.search);
 
+  function loadSaved() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  const SAVED = loadSaved();
+
   function urlNum(key, fallback) {
     const v = Q.get(key);
-    if (v === null || v === "") return fallback;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : fallback;
+    if (v !== null && v !== "") {
+      const n = Number(v);
+      if (Number.isFinite(n)) return n;
+    }
+    const s = SAVED[key];
+    if (s !== undefined && s !== null && s !== "") {
+      const n = Number(s);
+      if (Number.isFinite(n)) return n;
+    }
+    return fallback;
   }
 
   function urlStr(key, fallback) {
     const v = Q.get(key);
-    return v === null || v === "" ? fallback : v;
+    if (v !== null && v !== "") return v;
+    const s = SAVED[key];
+    if (s !== undefined && s !== null && s !== "") return String(s);
+    return fallback;
   }
 
   function normalizePort(name) {
@@ -62,24 +84,24 @@
     screen: "process",
     cycleMin: urlNum("cycleMin", 8),
     measure: urlNum("measure", 0.1),
-    measureOn: true,
+    measureOn: urlStr("measureOn", "1") !== "0",
     bolts: Math.max(4, Math.round(urlNum("bolts", 24))),
     temp: urlNum("temp", 25),
     target: urlNum("target", 15),
     high: urlNum("high", 0),
     low: urlNum("low", 0),
-    lang: "English",
-    resL: 20,
-    resM: 10,
-    resH: 5,
-    product: Q.get("product") || "",
+    lang: urlStr("lang", "English"),
+    resL: urlNum("resL", 20),
+    resM: urlNum("resM", 10),
+    resH: urlNum("resH", 5),
+    product: urlStr("product", ""),
     rolls: Math.max(0, Math.round(urlNum("rolls", 0))),
-    alarmOn: true,
-    bubble: "Sensor",
-    reverse: false,
-    zeroRot: 1,
+    alarmOn: urlStr("alarmOn", "1") !== "0",
+    bubble: urlStr("bubble", "Sensor"),
+    reverse: urlStr("reverse", "0") === "1",
+    zeroRot: Math.round(urlNum("zeroRot", 1)),
     headerScale: urlNum("scale", 100.3),
-    boltRot: 24,
+    boltRot: Math.round(urlNum("boltRot", 24)),
     portName: normalizePort(urlStr("port", "COM1")),
     baud: Math.max(1200, Math.round(urlNum("baud", 57600))),
     channel: Math.max(0, Math.min(2, Math.round(urlNum("channel", 0)))),
@@ -407,8 +429,63 @@
   }
 
   function pollIntervalMs() {
-    if (state.live) return Math.max(100, state.measure * 1000);
-    return (state.cycleMin * 60 * 1000) / state.bolts;
+    const bolts = Math.max(1, state.bolts);
+    return Math.max(100, (state.cycleMin * 60 * 1000) / bolts);
+  }
+
+  function cycleHint() {
+    const sec = pollIntervalMs() / 1000;
+    return `Cycle ${state.cycleMin} min / ${state.bolts} bolts = ${sec.toFixed(1)} s per bolt`;
+  }
+
+  function recipeObject() {
+    return {
+      cycleMin: state.cycleMin,
+      measure: state.measure,
+      measureOn: state.measureOn ? "1" : "0",
+      bolts: state.bolts,
+      temp: state.temp,
+      target: state.target,
+      high: state.high,
+      low: state.low,
+      lang: state.lang,
+      resL: state.resL,
+      resM: state.resM,
+      resH: state.resH,
+      product: state.product,
+      rolls: state.rolls,
+      alarmOn: state.alarmOn ? "1" : "0",
+      bubble: state.bubble,
+      reverse: state.reverse ? "1" : "0",
+      zeroRot: state.zeroRot,
+      scale: state.headerScale,
+      boltRot: state.boltRot,
+      port: state.portName,
+      baud: state.baud,
+      channel: state.channel,
+      modbus: state.modbusHex,
+      vzero: state.vZero,
+    };
+  }
+
+  function saveParams() {
+    readInputs();
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(recipeObject()));
+      setStatus("Saved. " + cycleHint(), "live");
+    } catch (err) {
+      setStatus("Save failed: " + err.message, "err");
+    }
+    refreshUi();
+    if (state.running) startTimer(false);
+    if (state.screen === "display") drawDial();
+  }
+
+  function applyLiveParams() {
+    readInputs();
+    refreshUi();
+    if (state.running) startTimer(false);
+    if (state.screen === "display") drawDial();
   }
 
   async function readExact(n, timeoutMs) {
@@ -448,7 +525,7 @@
     state.volts = volts;
     pushSample(+microns.toFixed(2));
     setStatus(
-      `${state.portName} live  Ch${state.channel}  ${microns.toFixed(1)} µm  ${volts.toFixed(4)} V  bolt ${state.bolt}/${state.bolts}`,
+      `${state.portName} live  Ch${state.channel}  ${microns.toFixed(1)} µm  ${volts.toFixed(4)} V  bolt ${state.bolt}/${state.bolts}  ${cycleHint()}`,
       "live"
     );
   }
@@ -460,21 +537,21 @@
       else {
         const nextBolt = (state.position % state.bolts) + 1;
         pushSample(demoThickness(nextBolt));
-        setStatus(`Demo scan  bolt ${state.bolt}/${state.bolts}  ${state.thickness.toFixed(1)} µm`, "live");
+        setStatus(`Demo scan  bolt ${state.bolt}/${state.bolts}  ${state.thickness.toFixed(1)} µm  ${cycleHint()}`, "live");
       }
     } catch (err) {
       setStatus("Scan error: " + err.message, "err");
     }
   }
 
-  function startTimer() {
+  function startTimer(immediate) {
     stopTimer();
     const loop = async () => {
       if (!state.running) return;
       await tick();
       if (state.running) state.timerId = setTimeout(loop, pollIntervalMs());
     };
-    state.timerId = setTimeout(loop, 0);
+    state.timerId = setTimeout(loop, immediate === false ? pollIntervalMs() : 0);
   }
 
   function stopTimer() {
@@ -551,11 +628,11 @@
       state.running = true;
       if (!state.live) {
         state.demo = true;
-        setStatus("Demo mode (no COM) — Connect " + state.portName + " for live scanner", "live");
+        setStatus("Demo mode — " + cycleHint(), "live");
       } else {
-        setStatus(state.portName + " scanning…", "live");
+        setStatus(state.portName + " scanning… " + cycleHint(), "live");
       }
-      startTimer();
+      startTimer(true);
     } else {
       state.running = false;
       stopTimer();
@@ -569,22 +646,23 @@
   rebuildProfile();
   fillInputs();
   refreshUi();
-  setStatus(state.status);
+  setStatus("Ready — " + cycleHint() + ". Connect COM or Process. Save keeps params.");
 
   $("btnConnect").addEventListener("click", connectSerial);
+  $("btnSave").addEventListener("click", saveParams);
   $("btnProcessMain").addEventListener("click", toggleProcess);
   $("btnProcessMore").addEventListener("click", toggleProcess);
   $("btnMore").addEventListener("click", () => {
-    readInputs();
+    applyLiveParams();
     showScreen("more");
   });
   $("btnBack").addEventListener("click", () => {
-    readInputs();
+    applyLiveParams();
     showScreen("process");
   });
   document.querySelectorAll(".nav-display").forEach((b) =>
     b.addEventListener("click", () => {
-      readInputs();
+      applyLiveParams();
       showScreen("display");
     })
   );
@@ -633,12 +711,8 @@
     else document.exitFullscreen?.();
   });
 
-  ["inCycle", "inMeasure", "inBolts", "inTarget", "inHigh", "inLow", "inResL", "inResM", "inResH", "inZeroRot", "inHeader", "inBoltRot", "inPort", "inBaud", "inVZero", "inChannel", "inModbus"].forEach(
-    (id) => $(id).addEventListener("change", () => {
-      readInputs();
-      refreshUi();
-      if (state.screen === "display") drawDial();
-    })
+  ["inCycle", "inMeasure", "inBolts", "inTarget", "inHigh", "inLow", "inResL", "inResM", "inResH", "inZeroRot", "inHeader", "inBoltRot", "inPort", "inBaud", "inVZero", "inChannel", "inModbus", "inLang", "inBubble"].forEach(
+    (id) => $(id).addEventListener("change", applyLiveParams)
   );
-  $("chkMeasure").addEventListener("change", readInputs);
+  $("chkMeasure").addEventListener("change", applyLiveParams);
 })();
